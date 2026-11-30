@@ -94,60 +94,6 @@ else
 
     -- everything below is copypasted from storage.lua in vshard example:
     -- https://github.com/tarantool/vshard/blob/dfa2cc8a2aff221d5f421298851a9a229b2e0434/example/storage.lua
-    box.once("testapp:schema:1", function()
-        local customer = box.schema.space.create('customer')
-        customer:format({
-            {'customer_id', 'unsigned'},
-            {'bucket_id', 'unsigned'},
-            {'name', 'string'},
-        })
-        customer:create_index('customer_id', {parts = {'customer_id'}})
-        customer:create_index('bucket_id', {parts = {'bucket_id'}, unique = false})
-
-        -- create products for easy bench
-        local products = box.schema.space.create('products')
-        products:format({
-            {'id', 'uuid'},
-            {'bucket_id', 'unsigned'},
-            {'name', 'string'},
-            {'count', 'unsigned'},
-        })
-        products:create_index('id', {parts = {'id'}})
-        products:create_index('bucket_id', {parts = {'bucket_id'}, unique = false})
-
-
-        local account = box.schema.space.create('account')
-        account:format({
-            {'account_id', 'unsigned'},
-            {'customer_id', 'unsigned'},
-            {'bucket_id', 'unsigned'},
-            {'balance', 'unsigned'},
-            {'name', 'string'},
-        })
-        account:create_index('account_id', {parts = {'account_id'}})
-        account:create_index('customer_id', {parts = {'customer_id'}, unique = false})
-        account:create_index('bucket_id', {parts = {'bucket_id'}, unique = false})
-        box.snapshot()
-
-        box.schema.func.create('customer_lookup')
-        box.schema.role.grant('public', 'execute', 'function', 'customer_lookup')
-        box.schema.func.create('customer_add')
-        box.schema.role.grant('public', 'execute', 'function', 'customer_add')
-        box.schema.func.create('echo')
-        box.schema.role.grant('public', 'execute', 'function', 'echo')
-        box.schema.func.create('sleep')
-        box.schema.role.grant('public', 'execute', 'function', 'sleep')
-        box.schema.func.create('raise_luajit_error')
-        box.schema.role.grant('public', 'execute', 'function', 'raise_luajit_error')
-        box.schema.func.create('raise_client_error')
-        box.schema.role.grant('public', 'execute', 'function', 'raise_client_error')
-
-        box.schema.user.grant('storage', 'super')
-        box.schema.user.create('tarantool')
-        box.schema.user.grant('tarantool', 'super')
-    end)
-
-
     local function insert_customer(customer)
         box.space.customer:insert({customer.customer_id, customer.bucket_id, customer.name})
         for _, account in ipairs(customer.accounts) do
@@ -227,6 +173,62 @@ else
             id = product.id:str()
         }
     end
+
+    -- The schema is created after the functions: box.once() on a replica
+    -- waits for the instance to become writable unless the master's once
+    -- key has already been replicated, so on a replica it may never return.
+    box.once("testapp:schema:1", function()
+        local customer = box.schema.space.create('customer')
+        customer:format({
+            {'customer_id', 'unsigned'},
+            {'bucket_id', 'unsigned'},
+            {'name', 'string'},
+        })
+        customer:create_index('customer_id', {parts = {'customer_id'}})
+        customer:create_index('bucket_id', {parts = {'bucket_id'}, unique = false})
+
+        -- create products for easy bench
+        local products = box.schema.space.create('products')
+        products:format({
+            {'id', 'uuid'},
+            {'bucket_id', 'unsigned'},
+            {'name', 'string'},
+            {'count', 'unsigned'},
+        })
+        products:create_index('id', {parts = {'id'}})
+        products:create_index('bucket_id', {parts = {'bucket_id'}, unique = false})
+
+
+        local account = box.schema.space.create('account')
+        account:format({
+            {'account_id', 'unsigned'},
+            {'customer_id', 'unsigned'},
+            {'bucket_id', 'unsigned'},
+            {'balance', 'unsigned'},
+            {'name', 'string'},
+        })
+        account:create_index('account_id', {parts = {'account_id'}})
+        account:create_index('customer_id', {parts = {'customer_id'}, unique = false})
+        account:create_index('bucket_id', {parts = {'bucket_id'}, unique = false})
+        box.snapshot()
+
+        box.schema.func.create('customer_lookup')
+        box.schema.role.grant('public', 'execute', 'function', 'customer_lookup')
+        box.schema.func.create('customer_add')
+        box.schema.role.grant('public', 'execute', 'function', 'customer_add')
+        box.schema.func.create('echo')
+        box.schema.role.grant('public', 'execute', 'function', 'echo')
+        box.schema.func.create('sleep')
+        box.schema.role.grant('public', 'execute', 'function', 'sleep')
+        box.schema.func.create('raise_luajit_error')
+        box.schema.role.grant('public', 'execute', 'function', 'raise_luajit_error')
+        box.schema.func.create('raise_client_error')
+        box.schema.role.grant('public', 'execute', 'function', 'raise_client_error')
+
+        box.schema.user.grant('storage', 'super')
+        box.schema.user.create('tarantool')
+        box.schema.user.grant('tarantool', 'super')
+    end)
 end
 
 box.once('access:v1', function()
