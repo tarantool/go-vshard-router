@@ -2,6 +2,8 @@ package vshard_router //nolint:revive
 
 import (
 	"context"
+	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -194,4 +196,90 @@ func TestRouter_Call_WrongBucketWithoutDestination(t *testing.T) {
 		CallOpts{Timeout: time.Second})
 	requireCallDone(t, resp, err)
 	require.Same(t, rs, router.getRouteMap().load(1))
+}
+
+type requestDurationRecord struct {
+	procedure string
+	rsName    string
+	ok        bool
+	mapReduce bool
+}
+
+type recordingMetrics struct {
+	EmptyMetrics
+
+	mu       sync.Mutex
+	requests []requestDurationRecord
+}
+
+func (m *recordingMetrics) RequestDuration(_ time.Duration, procedure, rsName string, ok, mapReduce bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.requests = append(m.requests, requestDurationRecord{
+		procedure: procedure,
+		rsName:    rsName,
+		ok:        ok,
+		mapReduce: mapReduce,
+	})
+}
+
+// Call reports every request to a storage on its own, with the replicaset it
+// went to, so a request refused with a vshard error or lost in transport is
+// a failure of that replicaset.
+func TestRouter_Call_RequestDuration(t *testing.T) {
+	t.Parallel()
+
+	t.Run("rerouted", func(t *testing.T) {
+		t.Parallel()
+
+		source := &Replicaset{
+			info: ReplicasetInfo{Name: "source"},
+			conn: callTestPooler(t, nil, func(int) []any {
+				return callTestError(VShardErrNameWrongBucket, "destination")
+			}),
+		}
+		destination := &Replicaset{
+			info: ReplicasetInfo{Name: "destination"},
+			conn: callTestPooler(t, nil, callTestOK),
+		}
+
+		metrics := &recordingMetrics{}
+		router := newBucketTestRouter(t, false, source, destination)
+		router.cfg.Metrics = metrics
+		_, err := router.BucketSet(1, source.info.Name)
+		require.NoError(t, err)
+
+		resp, err := router.Call(context.Background(), 1, CallModeRW, "echo", nil,
+			CallOpts{Timeout: time.Second})
+		requireCallDone(t, resp, err)
+		require.Equal(t, []requestDurationRecord{
+			{procedure: "echo", rsName: "source", ok: false},
+			{procedure: "echo", rsName: "destination", ok: true},
+		}, metrics.requests)
+	})
+
+	t.Run("transport error", func(t *testing.T) {
+		t.Parallel()
+
+		mp := mockpool.NewPooler(t)
+		mp.On("Do", mock.Anything, pool.ModeRW).Return(
+			func(req tarantool.Request, _ pool.Mode) tarantool.Future {
+				return tarantool.NewFutureWithErr(req, errors.New("connection lost"))
+			}).Once()
+		rs := &Replicaset{info: ReplicasetInfo{Name: "storage"}, conn: mp}
+
+		metrics := &recordingMetrics{}
+		router := newBucketTestRouter(t, false, rs)
+		router.cfg.Metrics = metrics
+		_, err := router.BucketSet(1, rs.info.Name)
+		require.NoError(t, err)
+
+		_, err = router.Call(context.Background(), 1, CallModeRW, "echo", nil,
+			CallOpts{Timeout: time.Second})
+		require.ErrorContains(t, err, "connection lost")
+		require.Equal(t, []requestDurationRecord{
+			{procedure: "echo", rsName: "storage", ok: false},
+		}, metrics.requests)
+	})
 }

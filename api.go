@@ -337,11 +337,13 @@ func (r *Router) Call(ctx context.Context, bucketID uint64, mode CallMode,
 		future := rs.conn.Do(tntReq, poolMode)
 		err = future.GetTyped(&storageCallResponse)
 		future.Release()
+		singleRequestDuration := time.Since(singleRequestStartTime)
 		if err != nil {
-			// Don't track metrics, because the do request has not been performed.
+			// The request may have reached the storage and timed out there, so
+			// report it: a slow or unreachable replicaset must show up.
+			r.metrics().RequestDuration(singleRequestDuration, fnc, rs.info.Name, false, false)
 			return VshardRouterCallResp{}, fmt.Errorf("got error on future.GetTyped(): %w", err)
 		}
-		singleRequestDuration := time.Since(singleRequestStartTime)
 
 		r.log().DebugContext(ctx, "Got call result response data", "response", storageCallResponse)
 

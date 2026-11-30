@@ -19,6 +19,11 @@ var (
 type MetricsProvider interface {
 	CronDiscoveryEvent(ok bool, duration time.Duration, reason string)
 	RetryOnCall(reason string)
+	// RequestDuration reports a request to the storages. For Router.Call it is
+	// called once per request to a storage, retries included: rsName is the
+	// replicaset the request went to and ok is false if it failed or vshard
+	// refused it. For RouterMapCallRW (mapReduce is true) it is called once
+	// for the whole successful call, and rsName is empty.
 	RequestDuration(duration time.Duration, procedure, rsName string, ok, mapReduce bool)
 }
 
