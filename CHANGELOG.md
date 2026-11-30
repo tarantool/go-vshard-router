@@ -15,8 +15,8 @@ CHANGES:
 * `MetricsProvider.RequestDuration` takes the name of the replicaset that served the request
   after the procedure name. `Router.Call` reports every request to a storage with its own
   duration and replicaset, a retried one as failed, instead of one duration of the whole call
-  with retries and pauses. A call that times out without an answer from a storage reports
-  nothing. `RouterMapCallRW` still reports the whole call, with an empty replicaset name.
+  with retries and pauses. A request that fails to get an answer is reported as failed too.
+  `RouterMapCallRW` still reports the whole call, with an empty replicaset name.
 * `Router.ClusterBootstrap` is no longer deprecated and follows `vshard.router.bootstrap`:
   it calls `vshard.storage.buckets_count` on the master of every replicaset first and
   returns a `NON_EMPTY` error if any of them already holds buckets, or does nothing when
