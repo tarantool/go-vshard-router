@@ -23,7 +23,7 @@ func TestPrometheusMetricsServer(t *testing.T) {
 
 	provider.CronDiscoveryEvent(true, 150*time.Millisecond, "success")
 	provider.RetryOnCall("timeout")
-	provider.RequestDuration(200*time.Millisecond, "test", true, false)
+	provider.RequestDuration(200*time.Millisecond, "test", "test-rs", true, false)
 
 	resp, err := http.Get(server.URL + "/metrics")
 	require.NoError(t, err)
@@ -35,6 +35,7 @@ func TestPrometheusMetricsServer(t *testing.T) {
 	metricsOutput := string(body)
 
 	require.Contains(t, metricsOutput, "vshard_request_duration_bucket")
+	require.Contains(t, metricsOutput, `vshard_request_duration_count{map_reduce="false",ok="true",procedure="test",replicaset="test-rs"} 1`)
 	require.Contains(t, metricsOutput, "vshard_cron_discovery_event_bucket")
 	require.Contains(t, metricsOutput, "vshard_retry_on_call")
 }

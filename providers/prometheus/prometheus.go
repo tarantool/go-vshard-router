@@ -11,10 +11,11 @@ import (
 const (
 	namespace = "vshard"
 
-	labelOK        = "ok"
-	labelReason    = "reason"
-	labelProcedure = "procedure"
-	labelMapReduce = "map_reduce"
+	labelOK         = "ok"
+	labelReason     = "reason"
+	labelProcedure  = "procedure"
+	labelMapReduce  = "map_reduce"
+	labelReplicaset = "replicaset"
 )
 
 // Check that provider implements MetricsProvider interface
@@ -64,11 +65,12 @@ func (pp *Provider) RetryOnCall(reason string) {
 }
 
 // RequestDuration records the duration of a request with labels for success and map-reduce usage.
-func (pp *Provider) RequestDuration(duration time.Duration, procedure string, ok, mapReduce bool) {
+func (pp *Provider) RequestDuration(duration time.Duration, procedure, rsName string, ok, mapReduce bool) {
 	pp.requestDuration.With(prometheus.Labels{
-		labelOK:        strconv.FormatBool(ok),
-		labelMapReduce: strconv.FormatBool(mapReduce),
-		labelProcedure: procedure,
+		labelOK:         strconv.FormatBool(ok),
+		labelMapReduce:  strconv.FormatBool(mapReduce),
+		labelProcedure:  procedure,
+		labelReplicaset: rsName,
 	}).Observe(float64(duration.Milliseconds()))
 }
 
@@ -107,6 +109,6 @@ func NewPrometheusProvider() *Provider {
 		requestDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:      "request_duration",
 			Namespace: namespace,
-		}, []string{labelProcedure, labelOK, labelMapReduce}), // Histogram for request durations
+		}, []string{labelProcedure, labelOK, labelMapReduce, labelReplicaset}), // Histogram for request durations
 	}
 }

@@ -8,8 +8,13 @@ FEATURES:
 * The viper `tarantool3` topology provider fills `ReplicasetInfo.Weight` from
   `sharding.weight`, taken from the replicaset, the group or the global scope of the
   Tarantool 3 config, and defaults it to 1 as Tarantool does.
+* The `prometheus` metrics provider labels `vshard_request_duration` with the replicaset
+  that served the request.
 
 CHANGES:
+* `MetricsProvider.RequestDuration` takes the name of the replicaset that served the request
+  after the procedure name. It is empty when the call timed out before a replicaset answered.
+  `RouterMapCallRW` reports `all`.
 * `Router.ClusterBootstrap` is no longer deprecated and follows `vshard.router.bootstrap`:
   it calls `vshard.storage.buckets_count` on the master of every replicaset first and
   returns a `NON_EMPTY` error if any of them already holds buckets, or does nothing when
