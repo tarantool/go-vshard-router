@@ -47,49 +47,50 @@ const (
 
 // Route get replicaset object by bucket identifier.
 func (r *Router) Route(ctx context.Context, bucketID uint64) (*Replicaset, error) {
-	routeMap := r.getRouteMap()
-	maxBucketID := routeMap.maxBucketID()
+	view := r.view()
+	maxBucketID := view.routes.maxBucketID()
 	if !isValidBucketID(bucketID, maxBucketID) {
 		return nil, fmt.Errorf("bucket id is out of range: %d (valid range 1..%d)", bucketID, maxBucketID)
 	}
 
-	rs := routeMap.load(bucketID)
-	if rs != nil {
-		nameToReplicasetRef := r.getNameToReplicaset()
+	return view.route(ctx, bucketID)
+}
 
-		actualRs := nameToReplicasetRef[rs.info.Name]
+func (v routerView) route(ctx context.Context, bucketID uint64) (*Replicaset, error) {
+	rs := v.routes.load(bucketID)
+	if rs != nil {
+		actualRs := v.replicasets[rs.info.Name]
 		switch actualRs {
 		case nil:
 			// rs is outdated, can't use it -- let's discover bucket again
-			r.BucketReset(bucketID)
+			v.routes.store(bucketID, nil)
 		case rs:
 			return rs, nil
 		default: // actualRs != rs
 			// update rs -> actualRs for this bucket
-			_, _ = r.BucketSet(bucketID, actualRs.info.Name)
+			v.routes.store(bucketID, actualRs)
 			return actualRs, nil
 		}
 	}
 
 	// it`s ok if in the same time we have few active searches
-	r.log().InfoContext(ctx, "Discovering bucket", "bucket_id", bucketID)
+	v.r.log().InfoContext(ctx, "Discovering bucket", "bucket_id", bucketID)
 
-	if r.cfg.BucketsSearchMode == BucketsSearchLegacy {
-		return r.bucketSearchLegacy(ctx, bucketID)
+	if v.r.cfg.BucketsSearchMode == BucketsSearchLegacy {
+		return v.bucketSearchLegacy(ctx, bucketID)
 	}
 
-	return r.bucketSearchBatched(ctx, bucketID)
+	return v.bucketSearchBatched(ctx, bucketID)
 }
 
-func (r *Router) bucketSearchLegacy(ctx context.Context, bucketID uint64) (*Replicaset, error) {
-	nameToReplicasetRef := r.getNameToReplicaset()
-
+func (v routerView) bucketSearchLegacy(ctx context.Context, bucketID uint64) (*Replicaset, error) {
 	type rsFuture struct {
+		rs     *Replicaset
 		rsName string
 		future tarantool.Future
 	}
 
-	var rsFutures = make([]rsFuture, 0, len(nameToReplicasetRef))
+	var rsFutures = make([]rsFuture, 0, len(v.replicasets))
 
 	// The search abandons the requests it no longer waits for. They are only
 	// reaped by their own context: the connector keeps context-bearing requests
@@ -112,8 +113,9 @@ func (r *Router) bucketSearchLegacy(ctx context.Context, bucketID uint64) (*Repl
 	defer searchCancel() // Cancel first, so no waiter waits on a live request.
 
 	// Send a bunch of parallel requests
-	for rsName, rs := range nameToReplicasetRef {
+	for rsName, rs := range v.replicasets {
 		rsFutures = append(rsFutures, rsFuture{
+			rs:     rs,
 			rsName: rsName,
 			future: rs.bucketStatAsync(searchCtx, bucketID),
 		})
@@ -125,20 +127,16 @@ func (r *Router) bucketSearchLegacy(ctx context.Context, bucketID uint64) (*Repl
 		if err != nil {
 			var vshardError StorageCallVShardError
 			if !errors.As(err, &vshardError) {
-				r.log().ErrorContext(ctx, "bucketSearchLegacy: bucketStatWait call error", "replicaset", rsFuture.rsName, "error", err)
+				v.r.log().ErrorContext(ctx, "bucketSearchLegacy: bucketStatWait call error", "replicaset", rsFuture.rsName, "error", err)
 			}
 			// just skip, bucket may not belong to this replicaset
 			continue
 		}
 
 		// It's ok if several replicasets return ok to bucket_stat command for the same bucketID, just pick any of them.
-		rs, err := r.BucketSet(bucketID, rsFuture.rsName)
-		if err != nil {
-			r.log().ErrorContext(ctx, "bucketSearchLegacy: can't set bucket route", "replicaset", rsFuture.rsName, "bucket_id", bucketID, "error", err)
-			return nil, newVShardErrorNoRouteToBucket(bucketID)
-		}
+		v.routes.store(bucketID, rsFuture.rs)
 
-		return rs, nil
+		return rsFuture.rs, nil
 	}
 
 	// All replicasets were scanned, but a bucket was not found anywhere, so most likely it does not exist.
@@ -155,10 +153,8 @@ func (r *Router) bucketSearchLegacy(ctx context.Context, bucketID uint64) (*Repl
 // P.S. 1000 is a batch size in response of buckets_discovery, see:
 // https://github.com/tarantool/vshard/blob/dfa2cc8a2aff221d5f421298851a9a229b2e0434/vshard/storage/init.lua#L1700
 // https://github.com/tarantool/vshard/blob/dfa2cc8a2aff221d5f421298851a9a229b2e0434/vshard/consts.lua#L37
-func (r *Router) bucketSearchBatched(ctx context.Context, bucketIDToFind uint64) (*Replicaset, error) {
-	nameToReplicasetRef := r.getNameToReplicaset()
-	routeMap := r.getRouteMap()
-	maxBucketID := routeMap.maxBucketID()
+func (v routerView) bucketSearchBatched(ctx context.Context, bucketIDToFind uint64) (*Replicaset, error) {
+	maxBucketID := v.routes.maxBucketID()
 
 	type rsFuture struct {
 		rs     *Replicaset
@@ -166,7 +162,7 @@ func (r *Router) bucketSearchBatched(ctx context.Context, bucketIDToFind uint64)
 		future tarantool.Future
 	}
 
-	var rsFutures = make([]rsFuture, 0, len(nameToReplicasetRef))
+	var rsFutures = make([]rsFuture, 0, len(v.replicasets))
 
 	// Same reason as in bucketSearchLegacy: quick mode returns on the first hit.
 	searchCtx, searchCancel := context.WithCancel(ctx)
@@ -187,7 +183,7 @@ func (r *Router) bucketSearchBatched(ctx context.Context, bucketIDToFind uint64)
 	defer searchCancel() // Cancel first, so no waiter waits on a live request.
 
 	// Send a bunch of parallel requests
-	for rsName, rs := range nameToReplicasetRef {
+	for rsName, rs := range v.replicasets {
 		rsFutures = append(rsFutures, rsFuture{
 			rs:     rs,
 			rsName: rsName,
@@ -201,16 +197,16 @@ func (r *Router) bucketSearchBatched(ctx context.Context, bucketIDToFind uint64)
 		resp, err := bucketsDiscoveryWait(rsFuture.future)
 		rsFutures[i].future = nil
 		if err != nil {
-			r.log().ErrorContext(ctx, "bucketSearchBatched: bucketsDiscoveryWait error", "replicaset", rsFuture.rsName, "error", err)
+			v.r.log().ErrorContext(ctx, "bucketSearchBatched: bucketsDiscoveryWait error", "replicaset", rsFuture.rsName, "error", err)
 			// just skip, we still may find our bucket in another replicaset
 			continue
 		}
 
 		for _, bucketID := range resp.Buckets {
 			if !isValidBucketID(bucketID, maxBucketID) {
-				r.log().ErrorContext(ctx, "Ignoring out-of-range bucket ID",
+				v.r.log().ErrorContext(ctx, "Ignoring out-of-range bucket ID",
 					"bucket_id", bucketID,
-					"total_bucket_count", r.cfg.TotalBucketCount,
+					"total_bucket_count", v.r.cfg.TotalBucketCount,
 					"max_bucket_id", maxBucketID)
 				continue
 			}
@@ -220,14 +216,14 @@ func (r *Router) bucketSearchBatched(ctx context.Context, bucketIDToFind uint64)
 				rs = rsFuture.rs
 			}
 
-			routeMap.store(bucketID, rsFuture.rs)
+			v.routes.store(bucketID, rsFuture.rs)
 		}
 
 		if bucketIDWasFound := rs != nil; !bucketIDWasFound {
 			continue
 		}
 
-		if r.cfg.BucketsSearchMode == BucketsSearchBatchedQuick {
+		if v.r.cfg.BucketsSearchMode == BucketsSearchBatchedQuick {
 			return rs, nil
 		}
 	}

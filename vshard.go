@@ -51,6 +51,27 @@ type Router struct {
 	cancelDiscovery func()
 }
 
+// routerView is a snapshot of the router state: the replicaset map and the
+// route map are read together, so a call resolves a bucket and stores its
+// route against the same generation of both. Topology changes publish a new
+// replicaset map and RouteMapClean publishes a new route map, so neither is
+// visible through a view taken before. Routes stored through such a view go
+// to the route map RouteMapClean has detached and do not leak into the new
+// one. A view must not outlive the call that took it.
+type routerView struct {
+	r           *Router
+	replicasets map[string]*Replicaset
+	routes      routeMap
+}
+
+func (r *Router) view() routerView {
+	return routerView{
+		r:           r,
+		replicasets: r.getNameToReplicaset(),
+		routes:      r.getRouteMap(),
+	}
+}
+
 func (r *Router) metrics() MetricsProvider {
 	return r.cfg.Metrics
 }
@@ -260,20 +281,22 @@ func NewRouter(ctx context.Context, cfg Config) (*Router, error) {
 
 // BucketSet Set a bucket to a replicaset.
 func (r *Router) BucketSet(bucketID uint64, rsName string) (*Replicaset, error) {
-	routeMap := r.getRouteMap()
-	maxBucketID := routeMap.maxBucketID()
+	view := r.view()
+	maxBucketID := view.routes.maxBucketID()
 	if !isValidBucketID(bucketID, maxBucketID) {
 		return nil, fmt.Errorf("bucket id is out of range: %d (valid range 1..%d)", bucketID, maxBucketID)
 	}
 
-	nameToReplicasetRef := r.getNameToReplicaset()
+	return view.bucketSet(bucketID, rsName)
+}
 
-	rs := nameToReplicasetRef[rsName]
+func (v routerView) bucketSet(bucketID uint64, rsName string) (*Replicaset, error) {
+	rs := v.replicasets[rsName]
 	if rs == nil {
 		return nil, newVShardErrorNoRouteToBucket(bucketID)
 	}
 
-	routeMap.store(bucketID, rs)
+	v.routes.store(bucketID, rs)
 
 	return rs, nil
 }
