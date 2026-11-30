@@ -228,6 +228,23 @@ func (r VshardRouterCallResp) GetTyped(result any) error {
 	return msgpack.Unmarshal(r.buf.Bytes(), result)
 }
 
+// replicasetByDestination returns the replicaset a vshard error names as the
+// destination of a bucket, or nil if the view has none. vshard names it by the
+// replicaset name since Tarantool 3.0 and by the replicaset UUID before.
+func (v routerView) replicasetByDestination(destination string) *Replicaset {
+	if rs := v.replicasets[destination]; rs != nil {
+		return rs
+	}
+
+	for _, rs := range v.replicasets {
+		if rs.info.UUID.String() == destination {
+			return rs
+		}
+	}
+
+	return nil
+}
+
 // Call calls the function identified by 'fnc' on the shard storing the bucket identified by 'bucket_id'.
 func (r *Router) Call(ctx context.Context, bucketID uint64, mode CallMode,
 	fnc string, args any, opts CallOpts) (VshardRouterCallResp, error) {
@@ -292,9 +309,13 @@ func (r *Router) Call(ctx context.Context, bucketID uint64, mode CallMode,
 			return VshardRouterCallResp{}, err
 		}
 
+		// Re-read the router state on every attempt: the topology or the route
+		// map may have changed since the previous one.
+		view := r.view()
+
 		var rs *Replicaset
 
-		rs, err = r.Route(ctx, bucketID)
+		rs, err = view.route(ctx, bucketID)
 		if err != nil {
 			r.metrics().RetryOnCall("bucket_resolve_error")
 
@@ -333,45 +354,20 @@ func (r *Router) Call(ctx context.Context, bucketID uint64, mode CallMode,
 			switch vshardError.Name {
 			case VShardErrNameWrongBucket, VShardErrNameBucketIsLocked, VShardErrNameTransferIsInProgress:
 				// We reproduce here behavior in https://github.com/tarantool/vshard/blob/0.1.34/vshard/router/init.lua#L667
-				r.BucketReset(bucketID)
+				view.routes.store(bucketID, nil)
 
 				destination := vshardError.Destination
 				if destination != "" {
 					var loggedOnce bool
 					for {
-						nameToReplicasetRef := r.getNameToReplicaset()
-
-						// In some cases destination contains UUID (prior to tnt 3.x), in some cases it contains replicaset name.
-						// So, at this point we don't know what destination is: a name or an UUID.
-						// But we need a name to access values in nameToReplicasetRef map, so let's find it out.
-						var destinationName string
-
-						_, destinationExists := nameToReplicasetRef[destination]
-						if destinationExists {
-							destinationName = destination
-						} else {
-							// for older logic with uuid we must support backward compatibility
-							// if destination is uuid and not name, lets find it too
-							for rsName, rs := range nameToReplicasetRef {
-								if rs.info.UUID.String() == destination {
-									destinationExists = true
-									destinationName = rsName
-									break
-								}
-							}
-						}
-
-						if destinationExists {
-							_, err := r.BucketSet(bucketID, destinationName)
-							if err == nil {
-								break // breaks loop
-							}
-							r.log().WarnContext(ctx, "Failed set bucket to destination (possible race)", "bucket_id", bucketID, "destination", destinationName, "error", err)
+						if destinationRs := view.replicasetByDestination(destination); destinationRs != nil {
+							view.routes.store(bucketID, destinationRs)
+							break
 						}
 
 						if !loggedOnce {
 							r.log().WarnContext(ctx, "Replicaset was not found, but received from storage as destination - "+
-								"please update configuration", "destination", destinationName)
+								"please update configuration", "destination", destination)
 							loggedOnce = true
 						}
 
@@ -381,6 +377,9 @@ func (r *Router) Call(ctx context.Context, bucketID uint64, mode CallMode,
 						if spent := time.Since(requestStartTime); spent > timeout {
 							return VshardRouterCallResp{}, vshardError
 						}
+
+						// The destination may have been added to the topology meanwhile.
+						view = r.view()
 					}
 				}
 

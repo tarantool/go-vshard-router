@@ -77,6 +77,12 @@ BUG FIXES:
 * `RemoveReplicaset` returns one error per failed connection rather than a single joined
   aggregate.
 * Router.bucketSearchBatched: do not flush out routeMap (#79).
+* `Router.Call` and `Router.Route` read the topology and the route cache once per attempt
+  and resolve, reset and store a route against that snapshot. They re-read the router state
+  for every step before, so a route found before `RouteMapClean` could leak into the new
+  cache, and a topology change in the middle of a call could make `Call` fail to store a
+  bucket's destination. A destination the topology does not know is logged by its name or
+  UUID instead of an empty string (#14).
 
 ## v2.0.5
 
