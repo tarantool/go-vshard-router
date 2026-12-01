@@ -12,6 +12,9 @@ FEATURES:
   replicaset that served the request.
 
 CHANGES:
+* `TopologyController.RemoveInstance` requires the replicaset name and returns
+  `ErrReplicasetNotExists` for an empty one. It searched every replicaset for the instance
+  then, which only the etcd provider needed, and it no longer does (#59).
 * The `prometheus` metrics provider records durations in seconds instead of whole
   milliseconds. It observed milliseconds in histograms with the default buckets, which are
   meant for seconds, so every request longer than 10ms fell into `+Inf`. The metrics are

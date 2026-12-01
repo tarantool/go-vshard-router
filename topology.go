@@ -90,33 +90,13 @@ func (r *Router) AddInstance(ctx context.Context, rsName string, info InstanceIn
 	return rs.conn.Add(ctx, instance)
 }
 
-// RemoveInstance removes a specific instance from the router topology within a replicaset.
-// It takes a context, the replicaset name (rsName), and the instance name (instanceName) as inputs.
-// If the replicaset name is empty, it searches through all replica sets to locate the instance.
-// Returns an error if the specified replicaset does not exist or if any issue occurs during removal.
+// RemoveInstance removes the instance instanceName from the replicaset rsName.
+// It returns ErrReplicasetNotExists if there is no such replicaset, including
+// when rsName is empty: the caller must know the replicaset of the instance.
 func (r *Router) RemoveInstance(ctx context.Context, rsName, instanceName string) error {
 	r.log().DebugContext(ctx, "Trying to remove instance from router topology", "instance", instanceName, "replicaset", rsName)
 
-	nameToReplicasetRef := r.getNameToReplicaset()
-
-	var rs *Replicaset
-
-	if rsName == "" {
-		r.log().DebugContext(ctx, "Replicaset name is not provided, attempting to find it",
-			"instance", instanceName)
-
-		for _, trs := range nameToReplicasetRef {
-			_, exists := trs.conn.Info()[instanceName]
-			if exists {
-				r.log().DebugContext(ctx, "Replicaset found, removing instance", "instance", instanceName)
-
-				rs = trs
-			}
-		}
-	} else {
-		rs = nameToReplicasetRef[rsName]
-	}
-
+	rs := r.getNameToReplicaset()[rsName]
 	if rs == nil {
 		return ErrReplicasetNotExists
 	}
