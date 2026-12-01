@@ -1,115 +1,120 @@
-## Unreleased
+# Changelog
 
-FEATURES:
-* Add opt-in `Config.SparseBucketIDs` support for non-contiguous `uint64` bucket
-  IDs in `1..99_999_999_999_999`, compatible with Tarantool/vshard's Lua `number`
-  requirement. The sparse route cache grows with the number of cached buckets,
-  while the default dense cache and `TotalBucketCount` cardinality are preserved.
-* The viper `tarantool3` topology provider fills `ReplicasetInfo.Weight` from
-  `sharding.weight`, taken from the replicaset, the group or the global scope of the
-  Tarantool 3 config, and defaults it to 1 as Tarantool does.
-* The `prometheus` metrics provider labels `vshard_request_duration_seconds` with the
-  replicaset that served the request.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-CHANGES:
-* The module path is `github.com/tarantool/go-vshard-router/v3`. The changes below break the
-  API, so they come as a new major version; update the import paths to switch.
-* `TopologyController.RemoveInstance` requires the replicaset name and returns
-  `ErrReplicasetNotExists` for an empty one. It searched every replicaset for the instance
-  then, which only the etcd provider needed, and it no longer does (#59).
-* The `prometheus` metrics provider records durations in seconds instead of whole
-  milliseconds. It observed milliseconds in histograms with the default buckets, which are
-  meant for seconds, so every request longer than 10ms fell into `+Inf`. The metrics are
-  renamed after their unit as Prometheus recommends: `vshard_request_duration_seconds`,
-  `vshard_cron_discovery_duration_seconds` and `vshard_retry_on_call_total`. The
-  `ok="true"/"false"` label is replaced with `status="ok"/"error"`, as Tarantool's `metrics`
-  and `crud` name it.
-* `MetricsProvider.RequestDuration` takes the name of the replicaset that served the request
-  after the procedure name. `Router.Call` reports every request to a storage with its own
-  duration and replicaset, a retried one as failed, instead of one duration of the whole call
-  with retries and pauses. A request that fails to get an answer is reported as failed too.
-  `RouterMapCallRW` still reports the whole call, with an empty replicaset name.
-* `Router.ClusterBootstrap` is no longer deprecated and follows `vshard.router.bootstrap`:
-  it calls `vshard.storage.buckets_count` on the master of every replicaset first and
-  returns a `NON_EMPTY` error if any of them already holds buckets, or does nothing when
-  `ifNotBootstrapped` is true. Buckets are distributed over replicasets sorted by name, so
-  the result no longer depends on map iteration order. If no replicaset has a weight set,
-  as with every topology provider, the buckets are split evenly instead of failing with
-  `weightSum should be greater than 0`. With `ifNotBootstrapped`, a cluster that holds fewer
-  than `TotalBucketCount` buckets is reported as partially bootstrapped instead of being
-  skipped (#17).
-* `BucketIDStrCRC32` computes CRC-32C with the standard `hash/crc32`, which uses the CPU's
-  CRC32 instruction when there is one: about 2 times faster for a 10-byte key and 25 times
-  for a 1 KiB one. Bucket IDs do not change. The `github.com/snksoft/crc` dependency is
-  removed (#83).
-* Bump go-tarantool from v2.4.2 to v3.0.2.
-* Logging goes through `*slog.Logger`: `Config.Logger` replaces `Config.Loggerf`, and the
-  `LogfProvider` interface, `StdoutLoggerf` and the `providers/slog` adapter are removed.
-  go-tarantool v3 logs through `slog`, so the separate interface only forced a lossy
-  conversion of structured attributes into formatted strings. The one logger receives both
-  router records and pool-level events (connect, reconnect and reopen failures), because
-  `prepareCfg` passes it to the pools. Nothing is logged by default, matching the connector,
-  which discards logs when no logger is set.
-* `Replicaset.Pooler()` returns the v3 `pool.Pooler`, which no longer carries the synchronous
-  `Call`/`Eval`/`Select` family — use `Do` with a request type.
-* `Pooler.Info()` replaces `GetInfo()`; `pool.ConnectionInfo` became `pool.Info` with `Role`
-  instead of `ConnRole`.
-* `Config.PoolOpts tarantool.Opts` is replaced by explicit `Conn*` fields: `ConnTimeout`,
-  `ConnRateLimit`, `ConnRLimitAction`, `ConnConcurrency`, `ConnSkipSchema`, `ConnHandle`
-  and `ConnAllocator`. Passing `tarantool.Opts` wholesale let a caller set `Reconnect`,
-  `MaxReconnects` and `Notify`, which the v3 pool rejects, and `Logger`, which it ignores.
-  Those four have no counterpart in `Config` now: reconnection and connection events belong
-  to the pool, and logging goes through `Config.Logger`.
-* `sugar.go` is removed, breaking for callers outside this repo: `CallRequest`/`CallResponse`
-  and `Router.Do` were the compat layer over the synchronous API v2 offered, which v3 dropped.
-  `Config.BucketGetter` and `Config.RequestTimeout` go with it: `Router.Do` was their only
-  reader, so they would compile and do nothing. Pass the bucket id to `Router.Call`
-  explicitly, and set the call budget with `CallOpts.Timeout` or
-  `RouterMapCallRWOptions.Timeout` (the default stays 500ms).
-* Futures are no longer managed by the connector on the caller's behalf: consumed ones are
-  released after use, and requests that are not waited for carry a cancelable context.
-  `Replicaset.CallAsync` now returns the v3 `tarantool.Future` interface, so callers must
-  `Release` it after reading the response.
-* Bucket discovery cancels the requests it stops waiting for, so their late responses reach
-  go-tarantool as unknown request ids and it reports each one at `Warn`. A deployment that
-  wires `Config.Logger` therefore sees up to one warning per abandoned replicaset on an
-  uncached bucket lookup.
-* More strict check of vshard.storage.call response.
-* Get rid of nameToReplicasetMutex, use atomic instead.
-* Add configurable pause before retrying r.Route in Router.Call method.
-* Add ability to set custom dialer in InstaceInfo.
-* Router.Call: retry on VShardErrNameTransferIsInProgress error as in the `vshard` module (#75).
+## [Unreleased]
 
-BUG FIXES:
-* The viper `tarantool3` topology provider finds storages as Tarantool does: by the
-  `storage` sharding role of a replicaset, set in any scope, in groups with any names. It
-  read only a group named `storages`. Instance addresses follow Tarantool too:
-  `iproto.advertise.sharding`, then `iproto.advertise.peer`, then the first `iproto.listen`
-  URI a client can connect to, inherited from the replicaset, group or global scope, with
-  `{{ instance_name }}`, `{{ replicaset_name }}` and `{{ group_name }}` substituted. An
-  instance without a suitable URI is an error instead of a panic, and an instance written as
-  `{}` is no longer lost. `tarantool3.Config.Groups` is a map of groups now (#36).
-* The default `BucketsSearchLegacy` search and `Replicaset.BucketStat` call
-  `vshard.storage.bucket_stat` on the master, as `vshard.router` does. They required a
-  replica before, so a bucket on a replicaset without one could not be found, and a lagging
-  replica could still report a bucket that had already moved away.
-* `RouterMapCallRW` sends the storage reference timeout in seconds instead of
-  nanoseconds, so unused references left after a canceled call expire within the intended
-  timeout (#90).
-* `BucketSet` returns an error for an out-of-range bucket ID instead of indexing
-  outside the route cache. Batched discovery ignores invalid IDs from storage.
-* `ClusterBootstrap` logged a replicaset's slice index in place of its name.
-* Bucket discovery no longer leaks a goroutine per abandoned replicaset: both searches cancel
-  the requests they stop waiting for instead of relying on the caller's context to expire.
-* `RemoveReplicaset` returns one error per failed connection rather than a single joined
-  aggregate.
-* Router.bucketSearchBatched: do not flush out routeMap (#79).
-* `Router.Call` and `Router.Route` read the topology and the route cache once per attempt
-  and resolve, reset and store a route against that snapshot. They re-read the router state
-  for every step before, so a route found before `RouteMapClean` could leak into the new
-  cache, and a topology change in the middle of a call could make `Call` fail to store a
-  bucket's destination. A destination the topology does not know is logged by its name or
-  UUID instead of an empty string (#14).
+### Added
+
+### Changed
+
+### Fixed
+
+## [v3.0.0] - 2026-12-01
+
+v3 moves the router to go-tarantool v3 and introduces breaking changes to
+connection configuration, logging, metrics, and the call API. It adds opt-in
+support for sparse bucket IDs and improves cluster bootstrap and topology
+discovery from Tarantool 3 configuration. Upgrading requires Go 1.26.0 or later
+and the `/v3` import path.
+
+### Added
+
+* Enable `Config.SparseBucketIDs` to route non-contiguous bucket IDs in
+  `1..99_999_999_999_999`, the range vshard can handle as Lua numbers. Memory
+  grows with the number of cached routes, not the largest ID. The dense cache
+  remains the default, and `TotalBucketCount` still means the number of buckets.
+  `ClusterBootstrap` is not supported in sparse mode: the application assigns
+  the IDs (#93).
+* The Viper `tarantool3` provider fills `ReplicasetInfo.Weight` from the
+  replicaset, group or global `sharding.weight`, defaulting to 1 (#95).
+* Set `CallOpts.RouteRetryPause` to pause before retrying a failed route lookup
+  in `Router.Call`. By default there is no pause (#66).
+* Set `InstanceInfo.Dialer` to use a custom dialer for an instance (#73).
+
+### Changed
+
+* Update imports to `github.com/tarantool/go-vshard-router/v3`.
+* The minimum Go version is now 1.26.0, up from 1.22 (#87).
+* The router now uses go-tarantool v3.0.2. `Replicaset.Pooler()` returns the v3
+  `pool.Pooler`: use `Do` with a request instead of synchronous `Call`,
+  `Eval` or `Select` methods, and `Info()` instead of `GetInfo()`.
+  `pool.Info.Role` replaces `pool.ConnectionInfo.ConnRole` (#88).
+* `Config.Logger` takes a `*slog.Logger` for both router and pool events. It
+  replaces `Config.Loggerf`, `LogfProvider`, `StdoutLoggerf` and the
+  `providers/slog` adapter. Logging is disabled unless a logger is set (#88).
+* Replace `Config.PoolOpts` with `ConnTimeout`, `ConnRateLimit`,
+  `ConnRLimitAction`, `ConnConcurrency`, `ConnSkipSchema`, `ConnHandle` and
+  `ConnAllocator`.
+  `Reconnect`, `MaxReconnects` and `Notify` have no equivalents; the pool owns
+  reconnection and connection events. Use `Config.Logger` for logging (#88).
+* `Replicaset.CallAsync` returns the v3 `tarantool.Future` interface. Call
+  `Release()` after the last read; the connector no longer releases the future
+  for the caller (#88).
+* `TopologyController.RemoveInstance` requires the replicaset name. An empty
+  name returns `ErrReplicasetNotExists` instead of searching every replicaset
+  for the instance (#59).
+* Concurrent calls to add or remove replicasets may return
+  `ErrConcurrentTopologyChangeDetected`. Callers must still serialize topology
+  updates (#60).
+* Prometheus histograms observe seconds, not whole milliseconds. Update queries
+  to use `vshard_request_duration_seconds`,
+  `vshard_cron_discovery_duration_seconds` and `vshard_retry_on_call_total`.
+  Replace the `ok="true"/"false"` label with `status="ok"/"error"` (#102).
+* `MetricsProvider.RequestDuration` takes the replicaset name after the
+  procedure name. `Router.Call` reports each storage request separately,
+  including failed attempts and requests with no response. The Prometheus
+  request histogram adds a `replicaset` label. `RouterMapCallRW` still measures
+  the full call and reports an empty replicaset name (#101).
+* `Router.ClusterBootstrap` is no longer deprecated. It checks bucket counts on
+  replicaset masters before creating buckets, assigns buckets in replicaset
+  name order and splits them evenly when all weights are unset. Without
+  `ifNotBootstrapped`, a nonempty replicaset returns `NON_EMPTY`. With it, an
+  already bootstrapped cluster is left alone, but a known partial bootstrap
+  returns an error (#17).
+* `BucketIDStrCRC32` uses the standard library's hardware-accelerated CRC-32C
+  where available. Bucket IDs are unchanged, and the `snksoft/crc` dependency is
+  gone (#98).
+
+### Removed
+
+* Remove `Router.Do`, `NewCallRequest`, `CallRequest` and `CallResponse`, along
+  with `Config.BucketGetter` and `Config.RequestTimeout`. Pass the bucket ID to
+  `Router.Call` and set `CallOpts.Timeout` or `RouterMapCallRWOptions.Timeout`
+  per call. The default is still 500 ms (#88).
+
+### Fixed
+
+* The Viper `tarantool3` provider finds replicasets by the effective `storage`
+  sharding role, regardless of group name. It honors inherited
+  `iproto.advertise.sharding` or `iproto.advertise.peer` settings, falls back to
+  a connectable `iproto.listen` URI and substitutes instance, replicaset and
+  group names in URI templates. Empty instance maps are retained, and missing
+  addresses return an error instead of panicking. `tarantool3.Config.Groups` is
+  now a map, and `tarantool3.Storages` is removed (#36).
+* The default `BucketsSearchLegacy` search and `Replicaset.BucketStat` query
+  the master, so they work on replicasets without replicas and do not read
+  stale bucket locations from a lagging replica (#92).
+* `BucketSet` returns an error for an out-of-range bucket ID. Batched discovery
+  skips invalid IDs from storage (#93) and no longer clears unrelated cached
+  routes (#79).
+* `DiscoveryHandleBuckets` accepts a nil replicaset to clear routes without
+  panicking and logs ownership changes by replicaset name (#71).
+* Bucket discovery cancels outstanding requests once it stops waiting, avoiding
+  a goroutine leak. If logging is enabled, the connector may warn about late
+  replies to those canceled requests (#88).
+* `Router.Call` and `Router.Route` use one topology and route-cache snapshot per
+  attempt, so a lookup started before `RouteMapClean` cannot populate the new
+  cache. Unknown destinations are logged by name or UUID (#14).
+* `Router.Call` retries `TRANSFER_IN_PROGRESS` as the Lua router does (#75) and
+  uses current `CallMode` names for unknown or unsupported modes (#100).
+* The `vshard.storage.call` response decoder rejects empty response arrays and
+  replies with more than 15 result elements (#63).
+* `RouterMapCallRW` sends storage reference timeouts in seconds instead of
+  nanoseconds. Unused references left after cancellation expire on time (#90).
+* `ClusterBootstrap` logs the replicaset name instead of its slice index (#94).
+* `RemoveReplicaset` returns connection close errors individually instead of
+  joining them into one entry (#88).
 
 ## v2.0.5
 
