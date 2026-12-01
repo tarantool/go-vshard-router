@@ -11,7 +11,7 @@ import (
 const (
 	namespace = "vshard"
 
-	labelOK         = "ok"
+	labelStatus     = "status"
 	labelReason     = "reason"
 	labelProcedure  = "procedure"
 	labelMapReduce  = "map_reduce"
@@ -49,12 +49,22 @@ func (pp *Provider) Collect(ch chan<- prometheus.Metric) {
 	pp.requestDuration.Collect(ch)
 }
 
+// status turns the ok flag of an event into the value of the status label,
+// as Tarantool's metrics and crud name it.
+func status(ok bool) string {
+	if ok {
+		return "ok"
+	}
+
+	return "error"
+}
+
 // CronDiscoveryEvent records the duration of a cron discovery event with labels.
 func (pp *Provider) CronDiscoveryEvent(ok bool, duration time.Duration, reason string) {
 	pp.cronDiscoveryEvent.With(prometheus.Labels{
-		labelOK:     strconv.FormatBool(ok),
+		labelStatus: status(ok),
 		labelReason: reason,
-	}).Observe(float64(duration.Milliseconds()))
+	}).Observe(duration.Seconds())
 }
 
 // RetryOnCall increments the retry counter for a specific reason.
@@ -67,11 +77,11 @@ func (pp *Provider) RetryOnCall(reason string) {
 // RequestDuration records the duration of a request with labels for success and map-reduce usage.
 func (pp *Provider) RequestDuration(duration time.Duration, procedure, rsName string, ok, mapReduce bool) {
 	pp.requestDuration.With(prometheus.Labels{
-		labelOK:         strconv.FormatBool(ok),
+		labelStatus:     status(ok),
 		labelMapReduce:  strconv.FormatBool(mapReduce),
 		labelProcedure:  procedure,
 		labelReplicaset: rsName,
-	}).Observe(float64(duration.Milliseconds()))
+	}).Observe(duration.Seconds())
 }
 
 // NewPrometheusProvider - is an experimental function.
@@ -97,18 +107,21 @@ func (pp *Provider) RequestDuration(duration time.Duration, procedure, rsName st
 func NewPrometheusProvider() *Provider {
 	return &Provider{
 		cronDiscoveryEvent: prometheus.NewHistogramVec(prometheus.HistogramOpts{
-			Name:      "cron_discovery_event",
+			Name:      "cron_discovery_duration_seconds",
 			Namespace: namespace,
-		}, []string{labelOK, labelReason}), // Histogram for tracking cron discovery events
+			Help:      "Duration of background bucket discovery iterations.",
+		}, []string{labelStatus, labelReason}),
 
 		retryOnCall: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name:      "retry_on_call",
+			Name:      "retry_on_call_total",
 			Namespace: namespace,
-		}, []string{labelReason}), // Counter for retry attempts
+			Help:      "Retries of Router.Call.",
+		}, []string{labelReason}),
 
 		requestDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
-			Name:      "request_duration",
+			Name:      "request_duration_seconds",
 			Namespace: namespace,
-		}, []string{labelProcedure, labelOK, labelMapReduce, labelReplicaset}), // Histogram for request durations
+			Help:      "Duration of requests to the storages.",
+		}, []string{labelProcedure, labelStatus, labelMapReduce, labelReplicaset}),
 	}
 }

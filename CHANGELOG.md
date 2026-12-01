@@ -8,10 +8,17 @@ FEATURES:
 * The viper `tarantool3` topology provider fills `ReplicasetInfo.Weight` from
   `sharding.weight`, taken from the replicaset, the group or the global scope of the
   Tarantool 3 config, and defaults it to 1 as Tarantool does.
-* The `prometheus` metrics provider labels `vshard_request_duration` with the replicaset
-  that served the request.
+* The `prometheus` metrics provider labels `vshard_request_duration_seconds` with the
+  replicaset that served the request.
 
 CHANGES:
+* The `prometheus` metrics provider records durations in seconds instead of whole
+  milliseconds. It observed milliseconds in histograms with the default buckets, which are
+  meant for seconds, so every request longer than 10ms fell into `+Inf`. The metrics are
+  renamed after their unit as Prometheus recommends: `vshard_request_duration_seconds`,
+  `vshard_cron_discovery_duration_seconds` and `vshard_retry_on_call_total`. The
+  `ok="true"/"false"` label is replaced with `status="ok"/"error"`, as Tarantool's `metrics`
+  and `crud` name it.
 * `MetricsProvider.RequestDuration` takes the name of the replicaset that served the request
   after the procedure name. `Router.Call` reports every request to a storage with its own
   duration and replicaset, a retried one as failed, instead of one duration of the whole call
