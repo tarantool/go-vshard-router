@@ -6,9 +6,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/tarantool/go-tarantool/v3/pool"
 	mockpool "github.com/tarantool/go-vshard-router/v2/mocks/pool"
 )
 
@@ -65,14 +63,9 @@ func TestController_RemoveInstance_NoReplicasetNameProvided(t *testing.T) {
 
 	instanceName := "instance_001"
 
+	// The instance is in a replicaset, but RemoveInstance does not search
+	// for it: the mock fails the test on any call.
 	mp := mockpool.NewPooler(t)
-	mp.On("Info").Return(map[string]pool.Info{
-		instanceName: {
-			ConnectedNow: true,
-		},
-	})
-
-	mp.On("Remove", mock.Anything).Return(nil)
 
 	router := Router{
 		cfg: Config{},
@@ -84,7 +77,7 @@ func TestController_RemoveInstance_NoReplicasetNameProvided(t *testing.T) {
 	})
 
 	err := router.Topology().RemoveInstance(ctx, "", instanceName)
-	require.NoError(t, err)
+	require.ErrorIs(t, err, ErrReplicasetNotExists)
 
 }
 
