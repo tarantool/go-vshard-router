@@ -1,4 +1,4 @@
-module github.com/tarantool/go-vshard-router/v2
+module github.com/tarantool/go-vshard-router/v3
 
 go 1.26.5
 

@@ -15,9 +15,9 @@ import (
 	"github.com/tarantool/go-tarantool/v3/box"
 	"github.com/tarantool/go-tarantool/v3/pool"
 	"github.com/tarantool/go-tarantool/v3/test_helpers"
-	vshardrouter "github.com/tarantool/go-vshard-router/v2"
-	"github.com/tarantool/go-vshard-router/v2/providers/static"
-	chelper "github.com/tarantool/go-vshard-router/v2/test_helper"
+	vshardrouter "github.com/tarantool/go-vshard-router/v3"
+	"github.com/tarantool/go-vshard-router/v3/providers/static"
+	chelper "github.com/tarantool/go-vshard-router/v3/test_helper"
 	"github.com/vmihailenco/msgpack/v5"
 )
 

@@ -7,7 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	vshardrouter "github.com/tarantool/go-vshard-router/v2"
+	vshardrouter "github.com/tarantool/go-vshard-router/v3"
 )
 
 func TestNewProvider(t *testing.T) {

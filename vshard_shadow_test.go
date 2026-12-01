@@ -9,8 +9,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	vshardrouter "github.com/tarantool/go-vshard-router/v2"
-	"github.com/tarantool/go-vshard-router/v2/providers/static"
+	vshardrouter "github.com/tarantool/go-vshard-router/v3"
+	"github.com/tarantool/go-vshard-router/v3/providers/static"
 )
 
 type errorTopologyProvider struct{}

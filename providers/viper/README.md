@@ -20,7 +20,7 @@ import (
 	"context"
         "github.com/spf13/viper"
 	_ "github.com/spf13/viper/remote" // dont forget to import remote pkg for viper remote
-        vprovider "github.com/tarantool/go-vshard-router/v2/providers/viper"
+        vprovider "github.com/tarantool/go-vshard-router/v3/providers/viper"
 )
 
 // ...

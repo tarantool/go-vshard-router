@@ -13,7 +13,7 @@ import (
 	"github.com/tarantool/go-tarantool/v3/pool"
 	"github.com/vmihailenco/msgpack/v5"
 
-	mockpool "github.com/tarantool/go-vshard-router/v2/mocks/pool"
+	mockpool "github.com/tarantool/go-vshard-router/v3/mocks/pool"
 )
 
 func TestReplicasetInfo_String(t *testing.T) {

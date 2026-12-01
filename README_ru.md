@@ -76,7 +76,7 @@ graph TD
 С помощью [Go module](https://github.com/golang/go/wiki/Modules) можно добавить следующий импорт
 
 ```
-import "github.com/tarantool/go-vshard-router/v2"
+import "github.com/tarantool/go-vshard-router/v3"
 ```
 
 в ваш код, а затем `go [build|run|test]` автоматически получит необходимые зависимости.
@@ -84,7 +84,7 @@ import "github.com/tarantool/go-vshard-router/v2"
 В противном случае выполните следующую команду Go, чтобы установить пакет go-vshard-router:
 
 ```sh
-$ go get -u github.com/tarantool/go-vshard-router/v2
+$ go get -u github.com/tarantool/go-vshard-router/v3
 ```
 
 ### Использование Go-Vshard-Router
@@ -100,8 +100,8 @@ import (
 	"strconv"
 	"time"
 
-	vshardrouter "github.com/tarantool/go-vshard-router/v2"
-	"github.com/tarantool/go-vshard-router/v2/providers/static"
+	vshardrouter "github.com/tarantool/go-vshard-router/v3"
+	"github.com/tarantool/go-vshard-router/v3/providers/static"
 
 	"github.com/google/uuid"
 	"github.com/tarantool/go-tarantool/v3"
