@@ -1,0 +1,55 @@
+# Group names are arbitrary, sharding roles are set at different scopes, and
+# the instances inherit a templated listen URI from their group.
+credentials:
+  users:
+    storage:
+      password: 'secret'
+      roles: [sharding]
+
+iproto:
+  advertise:
+    sharding:
+      login: storage
+
+sharding:
+  roles: [storage, rebalancer]
+
+groups:
+  hot:
+    iproto:
+      listen:
+      - uri: 'unix/:./var/run/{{ instance_name }}.iproto'
+    replicasets:
+      hot-a:
+        instances:
+          hot-a-001: {}
+          hot-a-002: {}
+  cold:
+    sharding:
+      roles: [router]
+    replicasets:
+      cold-router:
+        instances:
+          cold-router-001:
+            iproto:
+              listen:
+              - uri: '127.0.0.1:3301'
+      cold-storage:
+        sharding:
+          roles: [storage]
+        instances:
+          cold-storage-001:
+            iproto:
+              advertise:
+                sharding:
+                  uri: 'cold-storage-001.example:3301'
+              listen:
+              - uri: '0.0.0.0:3301'
+      cold-none:
+        sharding:
+          roles: []
+        instances:
+          cold-none-001:
+            iproto:
+              listen:
+              - uri: '127.0.0.1:3302'

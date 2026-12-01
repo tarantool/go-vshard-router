@@ -82,6 +82,35 @@ func TestNewProvider_Tarantool3(t *testing.T) {
 	require.Equal(t, map[string]float64{"storage-a": 1, "storage-b": 2}, weights)
 }
 
+func TestNewProvider_Tarantool3Groups(t *testing.T) {
+	v := viper.New()
+
+	v.AddConfigPath("testdata/")
+	v.SetConfigName("config-tarantool3-groups")
+	v.SetConfigType("yaml")
+
+	require.NoError(t, v.ReadInConfig())
+
+	provider := vprovider.NewProvider(context.TODO(), v, vprovider.ConfigTypeTarantool3)
+
+	addrs := make(map[string]map[string]string)
+	for rs, instances := range provider.Topology() {
+		addrs[rs.Name] = make(map[string]string)
+		for _, instance := range instances {
+			addrs[rs.Name][instance.Name] = instance.Addr
+		}
+	}
+	require.Equal(t, map[string]map[string]string{
+		"hot-a": {
+			"hot-a-001": "unix/:./var/run/hot-a-001.iproto",
+			"hot-a-002": "unix/:./var/run/hot-a-002.iproto",
+		},
+		"cold-storage": {
+			"cold-storage-001": "cold-storage-001.example:3301",
+		},
+	}, addrs)
+}
+
 func parseEtcdUrls(strs []string) []url.URL {
 	urls := make([]url.URL, 0, len(strs))
 

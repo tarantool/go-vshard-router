@@ -2,22 +2,23 @@ package tarantool3
 
 // ----- Tarantool 3 configuration -----
 
-// Config - configuration for all groups
-// based on https://www.tarantool.io/en/doc/latest/getting_started/vshard_quick/#step-4-defining-the-cluster-topology.
+// Config is the part of a Tarantool 3 cluster configuration the router needs,
+// see https://www.tarantool.io/en/doc/latest/reference/configuration/configuration_reference/.
+//
+// Options that Tarantool lets set at several scopes are read at each of them,
+// and the most specific one wins: instance, replicaset, group, global.
 type Config struct {
-	Sharding Sharding `yaml:"sharding"`
-	Groups   Group    `yaml:"groups"`
+	Sharding Sharding         `yaml:"sharding"`
+	IProto   IProto           `yaml:"iproto"`
+	Groups   map[string]Group `yaml:"groups"`
 }
 
-// Group is a structure for each group configuration
+// Group is a group of replicasets. Its name does not matter: replicasets with
+// the storage sharding role are storages in any group.
 type Group struct {
-	Storages *Storages `yaml:"storages,omitempty"`
-}
-
-// Storages configuration
-type Storages struct {
 	App         App                   `yaml:"app"`
 	Sharding    Sharding              `yaml:"sharding"`
+	IProto      IProto                `yaml:"iproto"`
 	Replication Replication           `yaml:"replication"`
 	Replicasets map[string]Replicaset `yaml:"replicasets"`
 }
@@ -29,6 +30,9 @@ type App struct {
 
 // Sharding configuration
 type Sharding struct {
+	// Roles are the sharding roles of a replicaset: router, storage and
+	// rebalancer. Tarantool accepts them globally, in a group or in a
+	// replicaset.
 	Roles []string `yaml:"roles"`
 	// Weight is the relative amount of data a replicaset stores. Tarantool
 	// accepts it globally, in a group or in a replicaset, and the most
@@ -45,6 +49,7 @@ type Replication struct {
 type Replicaset struct {
 	Leader    string              `yaml:"leader"`
 	Sharding  Sharding            `yaml:"sharding"`
+	IProto    IProto              `yaml:"iproto"`
 	Instances map[string]Instance `yaml:"instances"`
 }
 
@@ -55,10 +60,24 @@ type Instance struct {
 
 // IProto configuration
 type IProto struct {
-	Listen []Listen `yaml:"listen"`
+	Listen    []Listen  `yaml:"listen"`
+	Advertise Advertise `yaml:"advertise"`
 }
 
 // Listen configuration (URI for connection)
 type Listen struct {
+	URI string `yaml:"uri"`
+}
+
+// Advertise holds the URIs an instance advertises to other members of the
+// cluster. vshard connects to a storage by its sharding URI.
+type Advertise struct {
+	Peer     *AdvertiseURI `yaml:"peer"`
+	Sharding *AdvertiseURI `yaml:"sharding"`
+}
+
+// AdvertiseURI is an advertised URI. Only its address is used: the router
+// connects with the credentials from its own config.
+type AdvertiseURI struct {
 	URI string `yaml:"uri"`
 }
