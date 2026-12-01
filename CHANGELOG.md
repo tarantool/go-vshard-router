@@ -79,6 +79,14 @@ CHANGES:
 * Router.Call: retry on VShardErrNameTransferIsInProgress error as in the `vshard` module (#75).
 
 BUG FIXES:
+* The viper `tarantool3` topology provider finds storages as Tarantool does: by the
+  `storage` sharding role of a replicaset, set in any scope, in groups with any names. It
+  read only a group named `storages`. Instance addresses follow Tarantool too:
+  `iproto.advertise.sharding`, then `iproto.advertise.peer`, then the first `iproto.listen`
+  URI a client can connect to, inherited from the replicaset, group or global scope, with
+  `{{ instance_name }}`, `{{ replicaset_name }}` and `{{ group_name }}` substituted. An
+  instance without a suitable URI is an error instead of a panic, and an instance written as
+  `{}` is no longer lost. `tarantool3.Config.Groups` is a map of groups now (#36).
 * The default `BucketsSearchLegacy` search and `Replicaset.BucketStat` call
   `vshard.storage.bucket_stat` on the master, as `vshard.router` does. They required a
   replica before, so a bucket on a replicaset without one could not be found, and a lagging

@@ -38,17 +38,20 @@ func NewProvider(ctx context.Context, v *srcviper.Viper, cfgType ConfigType) *Pr
 	}
 
 	var cfg Convertable
+	var err error
 
 	switch cfgType {
 	case ConfigTypeMoonlibs:
 		cfg = &moonlibs.Config{}
+		err = v.Unmarshal(cfg)
 	case ConfigTypeTarantool3:
-		cfg = &tarantool3.Config{}
+		t3cfg := &tarantool3.Config{}
+		err = unmarshalTarantool3(v, t3cfg)
+		cfg = t3cfg
 	default:
 		panic("unknown config type")
 	}
 
-	err := v.Unmarshal(cfg)
 	if err != nil {
 		panic(err)
 	}
@@ -59,6 +62,30 @@ func NewProvider(ctx context.Context, v *srcviper.Viper, cfgType ConfigType) *Pr
 	}
 
 	return &Provider{ctx: ctx, v: v, rs: resultMap}
+}
+
+// unmarshalTarantool3 decodes every section from its raw subtree.
+// Viper.Unmarshal goes through AllSettings, which drops empty maps, and a
+// Tarantool 3 config describes an instance as `instance-001: {}` when it
+// inherits all its options, so the instance and then its replicaset would be
+// lost.
+func unmarshalTarantool3(v *srcviper.Viper, cfg *tarantool3.Config) error {
+	sections := []struct {
+		key string
+		dst any
+	}{
+		{"sharding", &cfg.Sharding},
+		{"iproto", &cfg.IProto},
+		{"groups", &cfg.Groups},
+	}
+
+	for _, section := range sections {
+		if err := v.UnmarshalKey(section.key, section.dst); err != nil {
+			return fmt.Errorf("decode %s: %w", section.key, err)
+		}
+	}
+
+	return nil
 }
 
 func (p *Provider) WatchChanges() *Provider {
