@@ -51,17 +51,17 @@ func ExampleNewPrometheusProvider() {
 
 	metricsOutput := string(body)
 
-	if strings.Contains(metricsOutput, "vshard_request_duration_bucket") {
-		fmt.Println("Metrics output contains vshard_request_duration_bucket")
+	if strings.Contains(metricsOutput, "vshard_request_duration_seconds_bucket") {
+		fmt.Println("Metrics output contains vshard_request_duration_seconds_bucket")
 	}
-	if strings.Contains(metricsOutput, "vshard_cron_discovery_event_bucket") {
-		fmt.Println("Metrics output contains vshard_cron_discovery_event_bucket")
+	if strings.Contains(metricsOutput, "vshard_cron_discovery_duration_seconds_bucket") {
+		fmt.Println("Metrics output contains vshard_cron_discovery_duration_seconds_bucket")
 	}
 
-	if strings.Contains(metricsOutput, "vshard_retry_on_call") {
-		fmt.Println("Metrics output contains vshard_retry_on_call")
+	if strings.Contains(metricsOutput, "vshard_retry_on_call_total") {
+		fmt.Println("Metrics output contains vshard_retry_on_call_total")
 	}
-	// Output: Metrics output contains vshard_request_duration_bucket
-	// Metrics output contains vshard_cron_discovery_event_bucket
-	// Metrics output contains vshard_retry_on_call
+	// Output: Metrics output contains vshard_request_duration_seconds_bucket
+	// Metrics output contains vshard_cron_discovery_duration_seconds_bucket
+	// Metrics output contains vshard_retry_on_call_total
 }
