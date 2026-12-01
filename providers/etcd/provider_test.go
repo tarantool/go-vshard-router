@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	vshardrouter "github.com/tarantool/go-vshard-router/v2"
-	mocktopology "github.com/tarantool/go-vshard-router/v2/mocks/topology"
+	vshardrouter "github.com/tarantool/go-vshard-router/v3"
+	mocktopology "github.com/tarantool/go-vshard-router/v3/mocks/topology"
 	"go.etcd.io/etcd/client/v2"
 	"go.etcd.io/etcd/server/v3/embed"
 )

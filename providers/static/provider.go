@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	vshardrouter "github.com/tarantool/go-vshard-router/v2"
+	vshardrouter "github.com/tarantool/go-vshard-router/v3"
 )
 
 // Check that provider implements TopologyProvider interface

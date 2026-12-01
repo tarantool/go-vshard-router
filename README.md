@@ -71,14 +71,14 @@ graph TD
 With [Go module](https://github.com/golang/go/wiki/Modules) support, simply add the following import
 
 ```
-import "github.com/tarantool/go-vshard-router/v2"
+import "github.com/tarantool/go-vshard-router/v3"
 ```
 to your code, and then `go [build|run|test]` will automatically fetch the necessary dependencies.
 
 Otherwise, run the following Go command to install the `go-vshard-router` package:
 
 ```sh
-$ go get -u github.com/tarantool/go-vshard-router/v2
+$ go get -u github.com/tarantool/go-vshard-router/v3
 ```
 
 ### Running Go-Vshard-Router
@@ -94,8 +94,8 @@ import (
   "strconv"
   "time"
 
-  vshardrouter "github.com/tarantool/go-vshard-router/v2"
-  "github.com/tarantool/go-vshard-router/v2/providers/static"
+  vshardrouter "github.com/tarantool/go-vshard-router/v3"
+  "github.com/tarantool/go-vshard-router/v3/providers/static"
 
   "github.com/google/uuid"
   "github.com/tarantool/go-tarantool/v3"

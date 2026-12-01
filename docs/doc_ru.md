@@ -81,8 +81,8 @@ import (
 
   "github.com/google/uuid"
   "github.com/tarantool/go-tarantool/v3"
-  vshardrouter "github.com/tarantool/go-vshard-router/v2"
-  "github.com/tarantool/go-vshard-router/v2/providers/static"
+  vshardrouter "github.com/tarantool/go-vshard-router/v3"
+  "github.com/tarantool/go-vshard-router/v3/providers/static"
 )
 
 func main() {

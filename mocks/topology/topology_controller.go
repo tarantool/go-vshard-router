@@ -8,7 +8,7 @@ import (
 	"context"
 
 	mock "github.com/stretchr/testify/mock"
-	"github.com/tarantool/go-vshard-router/v2"
+	"github.com/tarantool/go-vshard-router/v3"
 )
 
 // NewTopologyController creates a new instance of TopologyController. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.

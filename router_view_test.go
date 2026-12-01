@@ -12,7 +12,7 @@ import (
 	"github.com/tarantool/go-tarantool/v3"
 	"github.com/tarantool/go-tarantool/v3/pool"
 
-	mockpool "github.com/tarantool/go-vshard-router/v2/mocks/pool"
+	mockpool "github.com/tarantool/go-vshard-router/v3/mocks/pool"
 )
 
 // A route resolved through a view taken before RouteMapClean must stay in the

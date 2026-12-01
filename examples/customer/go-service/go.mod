@@ -7,11 +7,10 @@ require (
 	github.com/spf13/viper v1.19.0
 	github.com/swaggo/swag v1.16.3
 	github.com/tarantool/go-tarantool/v3 v3.0.2
-	// v2.0.5 is the last published release and predates the go-tarantool v3
-	// connector; no release carries the API this example uses yet. The replace
-	// directive below is what actually builds it, so copying this module out of
-	// the checkout will not compile until a release includes the bump.
-	github.com/tarantool/go-vshard-router/v2 v2.0.5
+	// v3.0.0 is not published yet. The replace directive below is what
+	// actually builds it, so copying this module out of the checkout will not
+	// compile until the release is out.
+	github.com/tarantool/go-vshard-router/v3 v3.0.0
 )
 
 require (
@@ -53,4 +52,4 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-replace github.com/tarantool/go-vshard-router/v2 => ../../../
+replace github.com/tarantool/go-vshard-router/v3 => ../../../

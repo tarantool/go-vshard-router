@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	vshardrouter "github.com/tarantool/go-vshard-router/v2"
+	vshardrouter "github.com/tarantool/go-vshard-router/v3"
 )
 
 // Convert returns the storage replicasets of the cluster, as Tarantool

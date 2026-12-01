@@ -5,7 +5,7 @@ import (
 	"log"
 
 	"github.com/google/uuid"
-	vshardrouter "github.com/tarantool/go-vshard-router/v2"
+	vshardrouter "github.com/tarantool/go-vshard-router/v3"
 )
 
 func (cfg *Config) Convert() (map[vshardrouter.ReplicasetInfo][]vshardrouter.InstanceInfo, error) {

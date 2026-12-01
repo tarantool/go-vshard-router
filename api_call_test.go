@@ -14,7 +14,7 @@ import (
 	"github.com/tarantool/go-tarantool/v3"
 	"github.com/tarantool/go-tarantool/v3/pool"
 
-	mockpool "github.com/tarantool/go-vshard-router/v2/mocks/pool"
+	mockpool "github.com/tarantool/go-vshard-router/v3/mocks/pool"
 )
 
 // callTestPooler returns a Pooler of one replicaset. It answers the n-th

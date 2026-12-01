@@ -12,6 +12,8 @@ FEATURES:
   replicaset that served the request.
 
 CHANGES:
+* The module path is `github.com/tarantool/go-vshard-router/v3`. The changes below break the
+  API, so they come as a new major version; update the import paths to switch.
 * `TopologyController.RemoveInstance` requires the replicaset name and returns
   `ErrReplicasetNotExists` for an empty one. It searched every replicaset for the instance
   then, which only the etcd provider needed, and it no longer does (#59).
