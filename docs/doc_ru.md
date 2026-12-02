@@ -126,6 +126,12 @@ func main() {
     // DiscoveryModeOn - работает каждый промежуток DiscoveryTimeout.
     // DiscoveryModeOnce - дискаверит бакеты только при старте.
     DiscoveryMode: vshardrouter.DiscoveryModeOn,
+    // LazyDiscoveryAllBuckets - не обязательный параметр. По дефолту false.
+    // По дефолту NewRouter дискаверит все бакеты до возврата.
+    // При true этот шаг пропускается: таблица маршрутов стартует пустой,
+    // и каждый бакет ищется при первом обращении согласно BucketsSearchMode.
+    // С DiscoveryModeOn фоновая горутина всё равно заполнит таблицу через DiscoveryTimeout.
+    LazyDiscoveryAllBuckets: false,
     // Conn* - не обязательные параметры, применяются к каждому соединению с хранилищем.
     // Переподключением и событиями соединения управляет пул, а логирование
     // задаётся через Logger ниже, поэтому tarantool.Opts целиком здесь не отдаётся:
