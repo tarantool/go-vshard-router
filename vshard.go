@@ -107,6 +107,12 @@ type Config struct {
 	// DiscoveryTimeout is timeout between cron discovery job; by default there is no timeout.
 	DiscoveryTimeout time.Duration
 	DiscoveryMode    DiscoveryMode
+	// LazyDiscoveryAllBuckets skips the discovery of all buckets that NewRouter
+	// otherwise runs before it returns. The route map starts empty, and Route
+	// resolves each bucket on first use as BucketsSearchMode defines.
+	// With DiscoveryModeOn the cron discovery still fills the route map
+	// after DiscoveryTimeout. Default is false: NewRouter discovers all buckets.
+	LazyDiscoveryAllBuckets bool
 	// DiscoveryWorkStep is a pause between calling buckets_discovery on storage
 	// in buckets discovering logic. Default is 10ms.
 	DiscoveryWorkStep time.Duration
@@ -259,9 +265,11 @@ func NewRouter(ctx context.Context, cfg Config) (*Router, error) {
 		return nil, fmt.Errorf("%w; cant init topology with err: %w", ErrTopologyProvider, err)
 	}
 
-	err = router.DiscoveryAllBuckets(ctx)
-	if err != nil {
-		router.log().ErrorContext(ctx, "router.DiscoveryAllBuckets failed", "error", err)
+	if !cfg.LazyDiscoveryAllBuckets {
+		err = router.DiscoveryAllBuckets(ctx)
+		if err != nil {
+			router.log().ErrorContext(ctx, "router.DiscoveryAllBuckets failed", "error", err)
+		}
 	}
 
 	if cfg.DiscoveryMode == DiscoveryModeOn {
