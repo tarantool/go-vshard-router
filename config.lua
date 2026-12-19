@@ -75,7 +75,10 @@ if NAME == "router" then
     local api = {}
     rawset(_G, 'api', api)
 
-    router:bootstrap({timeout = 4, if_not_bootstrapped = true})
+    local ok, err = router:bootstrap({timeout = 4, if_not_bootstrapped = true})
+    if not ok then
+        error('Failed to bootstrap the test cluster: ' .. tostring(err))
+    end
 
     function api.add_product(product)
         local bucket_id = router:bucket_id_strcrc32(product.id)
@@ -90,8 +93,6 @@ if NAME == "router" then
         return router:call(bucket_id, 'read', 'product_get', {req})
     end
 else
-    vshard.storage.cfg(cfg, names[NAME])
-
     -- everything below is copypasted from storage.lua in vshard example:
     -- https://github.com/tarantool/vshard/blob/dfa2cc8a2aff221d5f421298851a9a229b2e0434/example/storage.lua
     local function insert_customer(customer)
@@ -174,6 +175,11 @@ else
         }
     end
 
+    -- A replica can serve requests as soon as cfg starts listening if
+    -- the schema and grants are already replicated. Define the Lua
+    -- functions locally before that can happen.
+    vshard.storage.cfg(cfg, names[NAME])
+
     -- The schema is created after the functions: box.once() on a replica
     -- waits for the instance to become writable unless the master's once
     -- key has already been replicated, so on a replica it may never return.
@@ -213,17 +219,11 @@ else
         box.snapshot()
 
         box.schema.func.create('customer_lookup')
-        box.schema.role.grant('public', 'execute', 'function', 'customer_lookup')
         box.schema.func.create('customer_add')
-        box.schema.role.grant('public', 'execute', 'function', 'customer_add')
         box.schema.func.create('echo')
-        box.schema.role.grant('public', 'execute', 'function', 'echo')
         box.schema.func.create('sleep')
-        box.schema.role.grant('public', 'execute', 'function', 'sleep')
         box.schema.func.create('raise_luajit_error')
-        box.schema.role.grant('public', 'execute', 'function', 'raise_luajit_error')
         box.schema.func.create('raise_client_error')
-        box.schema.role.grant('public', 'execute', 'function', 'raise_client_error')
 
         box.schema.user.grant('storage', 'super')
         box.schema.user.create('tarantool')
@@ -232,5 +232,15 @@ else
 end
 
 box.once('access:v1', function()
+    -- Guest inherits public. Grant access to the spaces before any
+    -- individual function can be called through that role.
     box.schema.user.grant('guest', 'read,write,execute', 'universe')
+    if NAME ~= 'router' then
+        box.schema.role.grant('public', 'execute', 'function', 'customer_lookup')
+        box.schema.role.grant('public', 'execute', 'function', 'customer_add')
+        box.schema.role.grant('public', 'execute', 'function', 'echo')
+        box.schema.role.grant('public', 'execute', 'function', 'sleep')
+        box.schema.role.grant('public', 'execute', 'function', 'raise_luajit_error')
+        box.schema.role.grant('public', 'execute', 'function', 'raise_client_error')
+    end
 end)
