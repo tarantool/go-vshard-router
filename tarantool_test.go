@@ -2,11 +2,13 @@ package vshard_router_test //nolint:revive
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"math/rand"
 	"os"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -252,8 +254,10 @@ func TestRouter_ClusterBootstrapEmpty(t *testing.T) {
 	}
 
 	opts := make([]test_helpers.StartOpts, 0, len(servers))
+	addresses := make([]string, 0, len(servers))
 	emptyTopology := make(map[vshardrouter.ReplicasetInfo][]vshardrouter.InstanceInfo, len(servers))
 	for _, server := range servers {
+		addresses = append(addresses, server.addr)
 		opts = append(opts, test_helpers.StartOpts{
 			Dialer:       tarantool.NetDialer{Address: server.addr, User: username},
 			InitScript:   "config_bootstrap.lua",
@@ -280,6 +284,9 @@ func TestRouter_ClusterBootstrapEmpty(t *testing.T) {
 		}
 	})
 	require.NoError(t, err)
+
+	// Both instances can answer PING before guest can call buckets_count.
+	require.NoError(t, waitForCluster(t.Context(), "bootstrap storage", addresses, probeBootstrapStorage))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -1091,19 +1098,176 @@ func TestReplicsetCallAsync(t *testing.T) {
 	require.NotNil(t, err, "raise_client_error returns error")
 }
 
+var errInstanceExited = errors.New("process exited during startup")
+
+// A successful ping only means that the instance is listening. Give all
+// instances in a startup phase one deadline, including connection attempts.
+func waitForCluster(ctx context.Context, phase string, addresses []string, probe func(context.Context, string) error) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	for _, addr := range addresses {
+		var lastErr error
+		for {
+			if err := ctx.Err(); err != nil {
+				return fmt.Errorf("%s %s: %w (last probe: %v)", phase, addr, err, lastErr)
+			}
+			attempt, stop := context.WithTimeout(ctx, 500*time.Millisecond)
+			lastErr = probe(attempt, addr)
+			stop()
+			if errors.Is(lastErr, errInstanceExited) {
+				return fmt.Errorf("%s %s: %w", phase, addr, lastErr)
+			}
+			if lastErr == nil && ctx.Err() == nil {
+				break
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	}
+	return nil
+}
+
+func connectProbe(ctx context.Context, addr string) (*tarantool.Connection, error) {
+	return tarantool.Connect(ctx, tarantool.NetDialer{Address: addr, User: username},
+		tarantool.Opts{SkipSchema: true, Timeout: 500 * time.Millisecond})
+}
+
+func probeBootstrapStorage(ctx context.Context, addr string) error {
+	conn, err := connectProbe(ctx, addr)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	future := conn.Do(tarantool.NewCallRequest("vshard.storage.buckets_count").Context(ctx))
+	defer future.Release()
+	var counts []*uint64
+	if err := future.GetTyped(&counts); err != nil {
+		return err
+	}
+	if len(counts) != 1 || counts[0] == nil {
+		return fmt.Errorf("expected a single bucket count")
+	}
+	return nil
+}
+
+func probeInstance(ctx context.Context, addr string, script string) error {
+	conn, err := connectProbe(ctx, addr)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	future := conn.Do(tarantool.NewEvalRequest(script).Context(ctx))
+	defer future.Release()
+	_, err = future.Get()
+	return err
+}
+
+func probeStorage(ctx context.Context, addr string) error {
+	return probeInstance(ctx, addr, `
+		for _, name in ipairs({'echo', 'sleep', 'customer_lookup', 'customer_add',
+			'product_get', 'product_add', 'raise_client_error', 'raise_luajit_error'}) do
+			assert(type(rawget(_G, name)) == 'function', name)
+		end
+		for _, name in ipairs({'customer', 'products', 'account'}) do
+			local space = box.space[name]
+			assert(space and space.index[0] and space.index.bucket_id, name)
+		end
+		assert(box.space.account.index.customer_id, 'account.customer_id')
+		assert(echo('ready') == 'ready', 'echo')
+		customer_lookup(0)
+	`)
+}
+
+const routerReadiness = `
+		assert(type(api.add_product) == 'function' and type(api.get_product) == 'function', 'router API')
+		local total = 0
+		for _, rs in pairs(router:routeall()) do
+			local count, err = rs:callrw('vshard.storage.buckets_count', {}, {timeout = 0.2})
+			assert(count, tostring(err))
+			total = total + count
+		end
+		assert(total == %d, 'unexpected bucket count: ' .. total)
+		-- Discovery prefers replicas, but callrw only checks the masters.
+		local ok, err = router:sync(0.2)
+		assert(ok, tostring(err))
+	`
+
+func probeRouter(ctx context.Context, addr string) error {
+	return probeInstance(ctx, addr, fmt.Sprintf(routerReadiness, totalBucketCount))
+}
+
+func TestClusterReadiness(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var attempts []string
+		err := waitForCluster(t.Context(), "storage", []string{"master", "replica"}, func(_ context.Context, addr string) error {
+			attempts = append(attempts, addr)
+			if addr == "replica" && len(attempts) == 2 {
+				return fmt.Errorf("schema not replicated")
+			}
+			return nil
+		})
+		require.NoError(t, err)
+		require.Equal(t, []string{"master", "replica", "replica"}, attempts)
+	})
+
+	addr := "127.0.0.1:12000"
+	err := probeInstance(t.Context(), addr, "local api = {get_product = api.get_product}\n"+fmt.Sprintf(routerReadiness, totalBucketCount))
+	require.ErrorContains(t, err, "router API")
+
+	// Exercise the probe's failure paths without timing real storage RPCs.
+	const laggingRouter = `
+		local router = {}
+		function router:routeall()
+			return {{callrw = function() return 2 end}, {callrw = function() return 3 end}}
+		end
+		function router:sync() return nil, 'replica behind' end
+	`
+	err = probeInstance(t.Context(), addr, laggingRouter+fmt.Sprintf(routerReadiness, 6))
+	require.ErrorContains(t, err, "unexpected bucket count: 5")
+	err = probeInstance(t.Context(), addr, laggingRouter+fmt.Sprintf(routerReadiness, 5))
+	require.ErrorContains(t, err, "replica behind")
+
+	synctest.Test(t, func(t *testing.T) {
+		err := waitForCluster(t.Context(), "router", []string{addr}, func(context.Context, string) error {
+			return fmt.Errorf("incomplete bootstrap")
+		})
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.ErrorContains(t, err, "router "+addr)
+		require.ErrorContains(t, err, "incomplete bootstrap")
+	})
+
+	attempts := 0
+	err = waitForCluster(t.Context(), "router", []string{addr}, func(context.Context, string) error {
+		attempts++
+		return errInstanceExited
+	})
+	require.ErrorIs(t, err, errInstanceExited)
+	require.Equal(t, 1, attempts)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err = waitForCluster(ctx, "storage", []string{"replica"}, func(context.Context, string) error {
+		t.Fatal("probe after cancellation")
+		return nil
+	})
+	require.ErrorIs(t, err, context.Canceled)
+}
+
 func runTestMain(m *testing.M) int {
-	dialers := make([]tarantool.NetDialer, instancesCount)
+	addresses := make([]string, instancesCount)
 	opts := make([]test_helpers.StartOpts, instancesCount)
 
 	i := 0
 	for name, addr := range serverNames {
-		dialers[i] = tarantool.NetDialer{
-			Address: addr,
-			User:    username,
-		}
+		addresses[i] = addr
 
 		opts[i] = test_helpers.StartOpts{
-			Dialer:       dialers[i],
+			Dialer:       tarantool.NetDialer{Address: addr, User: username},
 			InitScript:   "config.lua",
 			Listen:       addr,
 			WaitStart:    100 * time.Millisecond,
@@ -1121,23 +1285,36 @@ func runTestMain(m *testing.M) int {
 		return 1
 	}
 
+	defer test_helpers.StopTarantoolInstances(instances)
+
+	ctx := context.Background()
+	if err := waitForCluster(ctx, "storage", addresses, probeStorage); err != nil {
+		log.Printf("Storage startup failed: %s", err)
+		return 1
+	}
+
 	inst, err := test_helpers.StartTarantool(test_helpers.StartOpts{
-		Dialer:       tarantool.NetDialer{Address: "0.0.0.0:12000", User: username},
 		InitScript:   "config.lua",
 		Listen:       "0.0.0.0:12000",
-		WaitStart:    100 * time.Millisecond,
-		ConnectRetry: 100,
-		RetryTimeout: 500 * time.Millisecond,
+		ConnectRetry: -1, // The PING loop cannot detect a failed bootstrap.
 		WorkDir:      "router",
 	})
 	if err != nil {
 		log.Printf("Failed to prepare test Tarantool: %s", err)
 		return 1
 	}
-	time.Sleep(time.Second / 2) // force await bootstrap
-
 	defer test_helpers.StopTarantoolWithCleanup(inst)
-	defer test_helpers.StopTarantoolInstances(instances)
+
+	err = waitForCluster(ctx, "router", []string{"127.0.0.1:12000"}, func(ctx context.Context, addr string) error {
+		if inst.IsExit() {
+			return errInstanceExited
+		}
+		return probeRouter(ctx, addr)
+	})
+	if err != nil {
+		log.Printf("Router startup failed: %s\n%s", err, inst.LogTail())
+		return 1
+	}
 
 	return m.Run()
 }
