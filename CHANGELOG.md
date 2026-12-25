@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+* Add `Replicaset.Name()`, `Replicaset.UUID()` and `Replicaset.Weight()` to
+  access the topology information of a replicaset.
+
 ### Changed
 
 ### Fixed
