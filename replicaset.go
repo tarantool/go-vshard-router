@@ -74,6 +74,21 @@ func (rs *Replicaset) String() string {
 	return rs.info.String()
 }
 
+// Name returns the name of the replicaset.
+func (rs *Replicaset) Name() string {
+	return rs.info.Name
+}
+
+// UUID returns the UUID of the replicaset.
+func (rs *Replicaset) UUID() uuid.UUID {
+	return rs.info.UUID
+}
+
+// Weight returns the weight of the replicaset.
+func (rs *Replicaset) Weight() float64 {
+	return rs.info.Weight
+}
+
 func (rs *Replicaset) BucketStat(ctx context.Context, bucketID uint64) (BucketStatInfo, error) {
 	future := rs.bucketStatAsync(ctx, bucketID)
 

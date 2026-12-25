@@ -32,6 +32,23 @@ func TestReplicasetInfo_String(t *testing.T) {
 	require.Contains(t, rsInfo.String(), rsUUID.String())
 }
 
+func TestReplicaset_Accessors(t *testing.T) {
+	rsUUID := uuid.New()
+	rsInfo := ReplicasetInfo{
+		Name:   "test",
+		UUID:   rsUUID,
+		Weight: 1.5,
+	}
+
+	rs := Replicaset{
+		info: rsInfo,
+	}
+
+	require.Equal(t, rsInfo.Name, rs.Name())
+	require.Equal(t, rsInfo.UUID, rs.UUID())
+	require.Equal(t, rsInfo.Weight, rs.Weight())
+}
+
 func TestReplicaset_BucketStat(t *testing.T) {
 	ctx := context.TODO()
 	rsUUID := uuid.New()
