@@ -6,16 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-* Methods `Replicaset.Name()`, `Replicaset.UUID()` and `Replicaset.Weight()` to
-  access the topology information of a replicaset.
-* Set `Config.LazyDiscoveryAllBuckets` to skip the discovery of all buckets in
-  `NewRouter`. The router then starts faster with an empty route map and
-  resolves each bucket on first use. By default `NewRouter` still discovers all
-  buckets before it returns.
-
 ### Changed
 
 ### Fixed
+
+## [v3.1.0] - 2026-12-29
+
+The router can now start without waiting for full bucket discovery and
+resolve routes on demand. Applications can also read a replicaset’s name,
+UUID, and weight directly from `Replicaset`.
+
+### Added
+
+* Use `Replicaset.Name()`, `Replicaset.UUID()` and `Replicaset.Weight()` to
+  read the replicaset’s topology information (#110).
+* Set `Config.LazyDiscoveryAllBuckets` to skip full bucket discovery in
+  `NewRouter`. The route map starts empty and the router resolves routes on
+  demand. By default, `NewRouter` still discovers all buckets before it
+  returns (#108).
 
 ## [v3.0.0] - 2026-12-01
 
